@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<title>Diario alimentare</title>
+<meta name="claude:search" content="Diario alimentare per tenere traccia di ciò che si mangia. Si scansiona il codice a barre di un prodotto con la fotocamera o lo si digita, poi si inserisce la quantità in grammi. Calcola calorie, proteine, carboidrati e grassi giornalieri rispetto a un obiettivo. Simile a un calorie counter o food tracker.">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Diario">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);--bg:#f6f5f1;--card:#fff;--tx:#1d1d1b;--mut:#6b6a64;--ac:#2f7d4f;--acx:#fff;--bd:#e2e0d8;--bar:#e8e6de}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#161715;--card:#222320;--tx:#efeee9;--mut:#9b9a92;--ac:#5fbf86;--acx:#102016;--bd:#34352f;--bar:#33342e}}
+:root[data-theme="dark"]{--bg:#161715;--card:#222320;--tx:#efeee9;--mut:#9b9a92;--ac:#5fbf86;--acx:#102016;--bd:#34352f;--bar:#33342e}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font:16px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:560px;margin:0 auto;padding:14px 14px 90px}
+h1{font-size:20px;margin:6px 0 12px}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:14px;margin-bottom:12px}
+.row{display:flex;gap:8px;align-items:center}
+.sp{justify-content:space-between}
+button,input,select{font:inherit;color:var(--tx)}
+input,select{width:100%;padding:10px;border:1px solid var(--bd);border-radius:10px;background:var(--bg)}
+button{border:0;border-radius:10px;padding:10px 14px;background:var(--bar);cursor:pointer}
+button.p{background:var(--ac);color:var(--acx);font-weight:600}
+button.big{width:100%;padding:14px}
+.mut{color:var(--mut);font-size:13px}
+.bar{height:10px;border-radius:6px;background:var(--bar);overflow:hidden;margin:8px 0}
+.bar i{display:block;height:100%;background:var(--ac)}
+.macros{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;text-align:center}
+.macros b{display:block;font-size:18px}
+.item{display:flex;justify-content:space-between;gap:8px;padding:9px 0;border-top:1px solid var(--bd)}
+.item:first-of-type{border-top:0}
+nav{position:fixed;left:0;right:0;bottom:0;display:flex;background:var(--card);border-top:1px solid var(--bd);padding:6px 6px calc(6px + env(safe-area-inset-bottom,0px))}
+nav button{flex:1;background:none;border-radius:8px}
+nav button.on{color:var(--ac);font-weight:700}
+video{width:100%;border-radius:12px;background:#000;max-height:260px;object-fit:cover}
+.g2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+label{font-size:13px;color:var(--mut);display:block;margin:8px 0 3px}
+.x{background:none;color:var(--mut);padding:4px 8px}
+</style>
+</head>
+<body>
+<main id="app"></main>
+<nav id="nav"></nav>
+<script src="https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js"></script>
+<script>
+let rd=null,busy=false,pre=null;
+const $=s=>document.querySelector(s);
+let S={products:{},log:{},goal:2000};
+try{const r=localStorage.getItem('diario');if(r)S=Object.assign(S,JSON.parse(r))}catch(e){}
+const save=()=>{try{localStorage.setItem('diario',JSON.stringify(S))}catch(e){}};
+const iso=d=>d.toISOString().slice(0,10);
+let date=iso(new Date()),tab='oggi',sel=null,pend='',stream=null,timer=null,msg='';
+const MEALS=['Colazione','Pranzo','Cena','Spuntino'];
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const r1=n=>Math.round(n*10)/10;
+function tot(items){const t={k:0,p:0,c:0,f:0};items.forEach(e=>{const p=S.products[e.pid];if(!p)return;const m=e.g/100;t.k+=p.k*m;t.p+=p.p*m;t.c+=p.c*m;t.f+=p.f*m});return t}
+function stop(){if(timer)clearInterval(timer);timer=null;if(rd){try{rd.reset()}catch(e){}rd=null}if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}}
+function go(t){stop();busy=false;pre=null;tab=t;sel=null;pend='';msg='';render()}
+function render(){
+ $('#nav').innerHTML=[['oggi','Oggi'],['aggiungi','Aggiungi'],['prodotti','Prodotti']].map(([k,l])=>`<button class="${tab===k?'on':''}" onclick="go('${k}')">${l}</button>`).join('');
+ $('#app').innerHTML=tab==='oggi'?vOggi():tab==='aggiungi'?vAdd():vProd();
+}
+function vOggi(){
+ const items=S.log[date]||[],t=tot(items),pct=Math.min(100,t.k/S.goal*100);
+ let h=`<h1>Diario alimentare</h1><div class="card"><div class="row sp"><button onclick="mv(-1)">‹</button><input type="date" value="${date}" onchange="date=this.value;render()" style="width:auto"><button onclick="mv(1)">›</button></div>
+ <p style="margin:12px 0 0"><b style="font-size:26px">${Math.round(t.k)}</b> / <input type="number" value="${S.goal}" onchange="S.goal=+this.value||2000;save();render()" style="width:90px;display:inline-block;padding:4px 6px"> kcal</p>
+ <div class="bar"><i style="width:${pct}%"></i></div>
+ <div class="macros"><div><b>${r1(t.p)} g</b><span class="mut">Proteine</span></div><div><b>${r1(t.c)} g</b><span class="mut">Carboidrati</span></div><div><b>${r1(t.f)} g</b><span class="mut">Grassi</span></div></div></div>`;
+ MEALS.forEach(m=>{
+  const li=items.map((e,i)=>({e,i})).filter(x=>x.e.meal===m);
+  if(!li.length)return;
+  h+=`<div class="card"><div class="row sp"><b>${m}</b><span class="mut">${Math.round(tot(li.map(x=>x.e)).k)} kcal</span></div>`+li.map(({e,i})=>{const p=S.products[e.pid];if(!p)return'';return`<div class="item"><div>${esc(p.name)}<div class="mut">${e.g} g · ${Math.round(p.k*e.g/100)} kcal</div></div><button class="x" onclick="del(${i})">✕</button></div>`}).join('')+`</div>`;
+ });
+ if(!items.length)h+=`<p class="mut" style="text-align:center">Nessun alimento registrato. Vai su “Aggiungi”.</p>`;
+ return h;
+}
+function mv(n){const d=new Date(date);d.setDate(d.getDate()+n);date=iso(d);render()}
+function del(i){S.log[date].splice(i,1);save();render()}
+function vAdd(){
+ if(sel)return vQty();
+ if(pend!=='')return vNew();
+ return `<h1>Aggiungi alimento</h1><div class="card">
+ <video id="cam" playsinline muted style="display:none"></video>
+ <button class="p big" id="scanBtn" onclick="scan()">📷 Scansiona codice a barre</button>
+ <p class="mut" id="smsg">${msg}</p>
+ <label>Oppure digita il codice a barre</label>
+ <div class="row"><input id="code" inputmode="numeric" placeholder="es. 8001234567890"><button class="p" onclick="lookup($('#code').value)">Cerca</button></div></div>
+ <div class="card"><label>Cerca per nome</label><input id="q" placeholder="es. yogurt greco, pasta barilla" oninput="srch(this.value)" onkeydown="if(event.key==='Enter')onl()">
+ <div class="row" style="margin-top:8px"><button class="p" onclick="onl()">Cerca online</button><label style="margin:0;display:flex;gap:6px;align-items:center"><input type="checkbox" id="it" checked style="width:auto">Solo prodotti italiani</label></div>
+ <p class="mut" style="margin:6px 0 0">Mentre scrivi vedi i prodotti già salvati; “Cerca online” interroga Open Food Facts.</p><div id="res"></div>
+ <button class="big" style="margin-top:10px" onclick="pend='_';pre=null;msg='';render()">+ Nuovo prodotto senza codice</button></div><p class="mut" style="text-align:center">Versione 3 · ricerca per nome attiva</p>`;
+}
+function srch(q){q=q.toLowerCase();const r=Object.values(S.products).filter(p=>q&&p.name.toLowerCase().includes(q)).slice(0,8);
+ $('#res').innerHTML=r.map(p=>`<div class="item"><span>${esc(p.name)}</span><button onclick="pick('${p.id}')">Scegli</button></div>`).join('')}
+let olr=[];
+async function onl(){
+ const q=$('#q').value.trim();if(!q)return;
+ $('#res').innerHTML='<p class="mut">Cerco online…</p>';
+ try{
+  const it=$('#it').checked?'&tagtype_0=countries&tag_contains_0=contains&tag_0=italy':'';
+  const r=await fetch('https://world.openfoodfacts.org/cgi/search.pl?search_terms='+encodeURIComponent(q)+'&search_simple=1&action=process&json=1&page_size=15&fields=code,product_name,brands,nutriments'+it);
+  const j=await r.json();
+  olr=(j.products||[]).map(x=>{const n=x.nutriments||{};let k=n['energy-kcal_100g'];if(k==null&&n.energy_100g!=null)k=n.energy_100g/4.184;
+   return{code:x.code,name:[x.product_name,(x.brands||'').split(',')[0]].filter(Boolean).join(' – '),k:k!=null?Math.round(k):null,p:n.proteins_100g||0,c:n.carbohydrates_100g||0,f:n.fat_100g||0}}).filter(x=>x.name&&x.k!=null);
+  $('#res').innerHTML=olr.length?olr.map((x,i)=>`<div class="item"><div>${esc(x.name)}<div class="mut">${x.k} kcal / 100 g</div></div><button onclick="pickO(${i})">Scegli</button></div>`).join(''):'<p class="mut">Nessun risultato. Prova con un altro nome o togli “Solo prodotti italiani”.</p>';
+ }catch(e){$('#res').innerHTML='<p class="mut">Ricerca online non riuscita.</p>'}
+}
+function pickO(i){const x=olr[i],id=x.code||'o'+Date.now();S.products[id]={id,name:x.name,k:x.k,p:+x.p,c:+x.c,f:+x.f,barcode:x.code||''};save();sel=id;render()}
+function pick(id){sel=id;render()}
+async function lookup(c){
+ c=String(c).trim();if(!c||busy)return;busy=true;stop();
+ if(S.products[c]){sel=c;busy=false;return render()}
+ tab='aggiungi';$('#app').innerHTML='<p class="mut" style="text-align:center;margin-top:40px">Cerco il prodotto su Open Food Facts…</p>';
+ pre=null;msg='';
+ try{
+  const r=await fetch('https://world.openfoodfacts.org/api/v2/product/'+encodeURIComponent(c)+'.json?fields=product_name,brands,nutriments');
+  const j=await r.json();
+  if(j.status===1&&j.product){
+   const n=j.product.nutriments||{};let k=n['energy-kcal_100g'];if(k==null&&n['energy_100g']!=null)k=n['energy_100g']/4.184;
+   const br=j.product.brands?j.product.brands.split(',')[0]:'';
+   pre={name:[j.product.product_name,br].filter(Boolean).join(' – '),k:k!=null?Math.round(k):'',p:n.proteins_100g??'',c:n.carbohydrates_100g??'',f:n.fat_100g??''};
+   if(pre.name&&pre.k!==''){S.products[c]={id:c,name:pre.name,k:+pre.k,p:+pre.p||0,c:+pre.c||0,f:+pre.f||0,barcode:c};save();sel=c;pre=null;busy=false;return render()}
+   msg='Prodotto trovato ma con dati incompleti: controlla i valori. ';
+  }else msg='Prodotto non trovato su Open Food Facts: inseriscilo a mano. ';
+ }catch(e){msg='Ricerca online non riuscita: inserisci i valori a mano. '}
+ pend=c;busy=false;render();
+}
+async function scan(){
+ const m=$('#smsg'),v=$('#cam');busy=false;
+ if(!navigator.mediaDevices){m.textContent='Fotocamera non disponibile (serve una pagina HTTPS): digita il codice.';return}
+ v.setAttribute('playsinline','');v.muted=true;v.style.display='block';
+ m.textContent='Inquadra il codice a barre…';
+ try{
+  if('BarcodeDetector' in window){
+   const det=new BarcodeDetector({formats:['ean_13','ean_8','upc_a','upc_e','code_128']});
+   stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'}});
+   v.srcObject=stream;await v.play();
+   timer=setInterval(async()=>{try{const r=await det.detect(v);if(r.length&&!busy)lookup(r[0].rawValue)}catch(e){}},300);
+  }else{
+   const F=ZXing.BarcodeFormat,h=new Map();
+   h.set(ZXing.DecodeHintType.POSSIBLE_FORMATS,[F.EAN_13,F.EAN_8,F.UPC_A,F.UPC_E,F.CODE_128]);
+   rd=new ZXing.BrowserMultiFormatReader(h,250);
+   await rd.decodeFromConstraints({video:{facingMode:'environment'}},v,r=>{if(r&&!busy)lookup(r.getText())});
+  }
+ }catch(e){m.textContent='Fotocamera non disponibile o permesso negato: digita il codice a barre.'}
+}
+function vNew(){
+ const bc=pend==='_'?'':pend;
+ return `<h1>Nuovo prodotto</h1><div class="card"><p class="mut">${msg}${bc?'Codice '+esc(bc)+'. ':''}Inserisci i valori per 100 g dall’etichetta: la prossima volta basterà scansionarlo.</p>
+ <label>Nome</label><input id="n" value="${esc(pre?pre.name:'')}"><div class="g2"><div><label>Kcal / 100 g</label><input id="k" type="number" step="any" value="${pre?pre.k:''}"></div><div><label>Proteine</label><input id="p" type="number" step="any" value="${pre?pre.p:''}"></div><div><label>Carboidrati</label><input id="c" type="number" step="any" value="${pre?pre.c:''}"></div><div><label>Grassi</label><input id="f" type="number" step="any" value="${pre?pre.f:''}"></div></div>
+ <div class="row" style="margin-top:12px"><button onclick="pend='';pre=null;render()">Annulla</button><button class="p" style="flex:1" onclick="mk('${esc(bc)}')">Salva e continua</button></div></div>`;
+}
+function mk(bc){
+ const name=$('#n').value.trim();if(!name){return}
+ const id=bc||'m'+Date.now();
+ S.products[id]={id,name,k:+$('#k').value||0,p:+$('#p').value||0,c:+$('#c').value||0,f:+$('#f').value||0,barcode:bc};
+ save();pend='';pre=null;sel=id;render();
+}
+function vQty(){
+ const p=S.products[sel];
+ return `<h1>${esc(p.name)}</h1><div class="card"><p class="mut">${p.k} kcal · P ${p.p} · C ${p.c} · G ${p.f} (per 100 g)</p>
+ <label>Quantità (g)</label><input id="g" type="number" inputmode="decimal" step="any" oninput="pv()" autofocus>
+ <label>Pasto</label><select id="m">${MEALS.map(m=>`<option ${m===guess()?'selected':''}>${m}</option>`).join('')}</select>
+ <p id="pv" class="mut"></p>
+ <div class="row"><button onclick="sel=null;render()">Annulla</button><button class="p" style="flex:1" onclick="addE()">Aggiungi al diario</button></div></div>`;
+}
+function guess(){const h=new Date().getHours();return h<10?'Colazione':h<15?'Pranzo':h<18?'Spuntino':'Cena'}
+function pv(){const p=S.products[sel],g=+$('#g').value||0,m=g/100;$('#pv').textContent=`${Math.round(p.k*m)} kcal · P ${r1(p.p*m)} g · C ${r1(p.c*m)} g · G ${r1(p.f*m)} g`}
+function addE(){const g=+$('#g').value;if(!(g>0))return;(S.log[date]=S.log[date]||[]).push({pid:sel,g,meal:$('#m').value});save();tab='oggi';sel=null;render()}
+function vProd(){
+ const ps=Object.values(S.products);
+ return `<h1>I tuoi prodotti</h1><div class="card">`+(ps.length?ps.map(p=>`<div class="item"><div>${esc(p.name)}<div class="mut">${p.k} kcal/100 g${p.barcode?' · '+esc(p.barcode):''}</div></div><button class="x" onclick="rm('${p.id}')">✕</button></div>`).join(''):'<p class="mut">Ancora nessun prodotto salvato.</p>')+`</div>`;
+}
+function rm(id){delete S.products[id];save();render()}
+render();
+</script>
+</body>
+</html>
