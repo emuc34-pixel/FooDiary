@@ -38,6 +38,10 @@ video{width:100%;border-radius:12px;background:#000;max-height:260px;object-fit:
 .g2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 label{font-size:13px;color:var(--mut);display:block;margin:8px 0 3px}
 .x{background:none;color:var(--mut);padding:4px 8px}
+.mc{cursor:pointer;margin:0;padding:10px;border-width:2px}
+.mg{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px}
+.seg{display:flex;gap:6px;margin-bottom:12px}.seg button{flex:1}
+summary{cursor:pointer;font-weight:600}
 </style>
 </head>
 <body>
@@ -49,8 +53,9 @@ let rd=null,busy=false,pre=null;
 const $=s=>document.querySelector(s);
 let S={products:{},log:{},goal:2000};
 try{const r=localStorage.getItem('diario');if(r)S=Object.assign(S,JSON.parse(r))}catch(e){}
+S.g=Object.assign({p:120,f:65,c:250},S.g||{});
 const save=()=>{try{localStorage.setItem('diario',JSON.stringify(S))}catch(e){}};
-const iso=d=>d.toISOString().slice(0,10);
+const iso=d=>new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,10);
 let date=iso(new Date()),tab='oggi',sel=null,pend='',stream=null,timer=null,msg='';
 const MEALS=['Colazione','Pranzo','Cena','Spuntino'];
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -59,15 +64,15 @@ function tot(items){const t={k:0,p:0,c:0,f:0};items.forEach(e=>{const p=S.produc
 function stop(){if(timer)clearInterval(timer);timer=null;if(rd){try{rd.reset()}catch(e){}rd=null}if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}}
 function go(t){stop();busy=false;pre=null;tab=t;sel=null;pend='';msg='';render()}
 function render(){
- $('#nav').innerHTML=[['oggi','Oggi'],['aggiungi','Aggiungi'],['prodotti','Prodotti']].map(([k,l])=>`<button class="${tab===k?'on':''}" onclick="go('${k}')">${l}</button>`).join('');
- $('#app').innerHTML=tab==='oggi'?vOggi():tab==='aggiungi'?vAdd():vProd();
+ $('#nav').innerHTML=[['oggi','Oggi'],['aggiungi','Aggiungi'],['trend','Trend'],['prodotti','Prodotti']].map(([k,l])=>`<button class="${tab===k?'on':''}" onclick="go('${k}')">${l}</button>`).join('');
+ $('#app').innerHTML=tab==='oggi'?vOggi():tab==='aggiungi'?vAdd():tab==='trend'?vTrend():vProd();
 }
 function vOggi(){
  const items=S.log[date]||[],t=tot(items),pct=Math.min(100,t.k/S.goal*100);
  let h=`<h1>Diario alimentare</h1><div class="card"><div class="row sp"><button onclick="mv(-1)">‹</button><input type="date" value="${date}" onchange="date=this.value;render()" style="width:auto"><button onclick="mv(1)">›</button></div>
- <p style="margin:12px 0 0"><b style="font-size:26px">${Math.round(t.k)}</b> / <input type="number" value="${S.goal}" onchange="S.goal=+this.value||2000;save();render()" style="width:90px;display:inline-block;padding:4px 6px"> kcal</p>
- <div class="bar"><i style="width:${pct}%"></i></div>
- <div class="macros"><div><b>${r1(t.p)} g</b><span class="mut">Proteine</span></div><div><b>${r1(t.c)} g</b><span class="mut">Carboidrati</span></div><div><b>${r1(t.f)} g</b><span class="mut">Grassi</span></div></div></div>`;
+ <div class="row" style="margin-top:14px;gap:14px">${ring(t)}<div style="flex:1">${leg(t)}</div></div>
+ <p style="margin:12px 0 0"><b style="font-size:26px">${Math.round(t.k)}</b> <span class="mut">/ ${S.goal} kcal</span></p><div class="bar"><i style="width:${pct}%"></i></div></div>
+ <details class="card"><summary>Obiettivi giornalieri</summary><div class="g2"><div><label>Calorie (kcal)</label><input type="number" value="${S.goal}" onchange="goal('k',this.value)"></div><div><label>Proteine (g)</label><input type="number" value="${S.g.p}" onchange="goal('p',this.value)"></div><div><label>Grassi (g)</label><input type="number" value="${S.g.f}" onchange="goal('f',this.value)"></div><div><label>Carboidrati (g)</label><input type="number" value="${S.g.c}" onchange="goal('c',this.value)"></div></div></details>`;
  MEALS.forEach(m=>{
   const li=items.map((e,i)=>({e,i})).filter(x=>x.e.meal===m);
   if(!li.length)return;
@@ -76,7 +81,7 @@ function vOggi(){
  if(!items.length)h+=`<p class="mut" style="text-align:center">Nessun alimento registrato. Vai su “Aggiungi”.</p>`;
  return h;
 }
-function mv(n){const d=new Date(date);d.setDate(d.getDate()+n);date=iso(d);render()}
+function mv(n){const d=new Date(date+'T12:00:00');d.setDate(d.getDate()+n);date=iso(d);render()}
 function del(i){S.log[date].splice(i,1);save();render()}
 function vAdd(){
  if(sel)return vQty();
@@ -90,7 +95,7 @@ function vAdd(){
  <div class="card"><label>Cerca per nome</label><input id="q" placeholder="es. yogurt greco, pasta barilla" oninput="srch(this.value)" onkeydown="if(event.key==='Enter')onl()">
  <div class="row" style="margin-top:8px"><button class="p" onclick="onl()">Cerca online</button><label style="margin:0;display:flex;gap:6px;align-items:center"><input type="checkbox" id="it" checked style="width:auto">Solo prodotti italiani</label></div>
  <p class="mut" style="margin:6px 0 0">Mentre scrivi vedi i prodotti già salvati; “Cerca online” interroga Open Food Facts.</p><div id="res"></div>
- <button class="big" style="margin-top:10px" onclick="pend='_';pre=null;msg='';render()">+ Nuovo prodotto senza codice</button></div><p class="mut" style="text-align:center">Versione 3 · ricerca per nome attiva</p>`;
+ <button class="big" style="margin-top:10px" onclick="pend='_';pre=null;msg='';render()">+ Nuovo prodotto senza codice</button></div><p class="mut" style="text-align:center">Versione 4 · anelli e trend</p>`;
 }
 function srch(q){q=q.toLowerCase();const r=Object.values(S.products).filter(p=>q&&p.name.toLowerCase().includes(q)).slice(0,8);
  $('#res').innerHTML=r.map(p=>`<div class="item"><span>${esc(p.name)}</span><button onclick="pick('${p.id}')">Scegli</button></div>`).join('')}
@@ -169,6 +174,43 @@ function vQty(){
 function guess(){const h=new Date().getHours();return h<10?'Colazione':h<15?'Pranzo':h<18?'Spuntino':'Cena'}
 function pv(){const p=S.products[sel],g=+$('#g').value||0,m=g/100;$('#pv').textContent=`${Math.round(p.k*m)} kcal · P ${r1(p.p*m)} g · C ${r1(p.c*m)} g · G ${r1(p.f*m)} g`}
 function addE(){const g=+$('#g').value;if(!(g>0))return;(S.log[date]=S.log[date]||[]).push({pid:sel,g,meal:$('#m').value});save();tab='oggi';sel=null;render()}
+const COL={p:'#fa114f',f:'#9ef01a',c:'#1cc7f0'},NM={p:'Proteine',f:'Grassi',c:'Carboidrati'};
+const cc=k=>k==='k'?'var(--ac)':COL[k];
+function goal(k,v){v=+v;if(!(v>0))return;if(k==='k')S.goal=v;else S.g[k]=v;save();render()}
+function ring(t){
+ return '<svg viewBox="0 0 200 200" width="165" height="165" style="flex:none">'+[['p',88],['f',66],['c',44]].map(([k,r])=>{
+  const C=2*Math.PI*r,v=Math.min(1,(t[k]||0)/S.g[k]);
+  return `<circle cx="100" cy="100" r="${r}" fill="none" stroke="${COL[k]}" stroke-opacity=".2" stroke-width="18"/>`+(v>0.005?`<circle cx="100" cy="100" r="${r}" fill="none" stroke="${COL[k]}" stroke-width="18" stroke-linecap="round" stroke-dasharray="${C*v} ${C}" transform="rotate(-90 100 100)"/>`:'')}).join('')+'</svg>'}
+function leg(t){return ['p','f','c'].map(k=>`<div style="margin-bottom:8px"><div class="mut">${NM[k]}</div><b style="color:${COL[k]};font-size:20px">${Math.round(t[k])}</b><span class="mut"> / ${S.g[k]} g</span></div>`).join('')}
+let tm=7,tmet='k',tsel=null;
+function dayList(n,off){const a=[];for(let i=n-1;i>=0;i--){const d=new Date();d.setHours(12);d.setDate(d.getDate()-i-off);const it=S.log[iso(d)]||[];a.push(Object.assign({d,n:it.length},tot(it)))}return a}
+function avg(a,m){const l=a.filter(x=>x.n);return l.length?l.reduce((s,x)=>s+x[m],0)/l.length:null}
+function chart(cur,m){
+ const W=340,H=180,pl=6,pb=22,pt=10,n=cur.length,gl=m==='k'?S.goal:S.g[m];
+ const mx=Math.max(gl*1.15,...cur.map(x=>x[m]),1),bw=(W-pl*2)/n,y=v=>pt+(H-pt-pb)*(1-v/mx),f=`style="fill:${cc(m)}"`;
+ let o=`<svg viewBox="0 0 ${W} ${H}" style="width:100%">`;
+ cur.forEach((x,i)=>{
+  o+=`<rect x="${pl+i*bw+bw*.15}" y="${y(x[m])}" width="${bw*.7}" height="${(H-pt-pb)*x[m]/mx}" rx="${Math.min(4,bw*.3)}" ${f} opacity="${tsel===i?1:.7}" onclick="tsel=${i};render()"/>`;
+  if(n===7||(n-1-i)%5===0)o+=`<text x="${pl+i*bw+bw/2}" y="${H-6}" text-anchor="middle" font-size="10" style="fill:var(--mut)">${n===7?x.d.toLocaleDateString('it-IT',{weekday:'short'}):x.d.getDate()}</text>`;
+ });
+ o+=`<line x1="0" x2="${W}" y1="${y(gl)}" y2="${y(gl)}" stroke-dasharray="4 4" style="stroke:var(--mut)"/>`;
+ if(n>7){const pts=[];cur.forEach((x,i)=>{const w=cur.slice(Math.max(0,i-6),i+1).filter(z=>z.n);if(w.length)pts.push((pl+i*bw+bw/2)+','+y(w.reduce((s,z)=>s+z[m],0)/w.length))});if(pts.length>1)o+=`<polyline points="${pts.join(' ')}" fill="none" stroke-width="2.5" stroke-linejoin="round" style="stroke:var(--tx)"/>`}
+ return o+'</svg>';
+}
+function vTrend(){
+ const cur=dayList(tm,0),prev=dayList(tm,tm),m=tmet,lg=cur.filter(x=>x.n).length;
+ const cards=['k','p','f','c'].map(k=>{
+  const a=avg(cur,k),b=avg(prev,k);let dl='nessun confronto';
+  if(a!=null&&b){const pc=Math.round((a-b)/b*100);dl=(pc>=0?'▲ +':'▼ ')+pc+'% vs periodo precedente'}
+  return `<div class="card mc" onclick="tmet='${k}';tsel=null;render()" style="border-color:${m===k?cc(k):'var(--bd)'}"><div class="mut">${k==='k'?'Calorie':NM[k]}</div><b style="font-size:22px;color:${cc(k)}">${a==null?'–':Math.round(a)}</b><span class="mut"> ${k==='k'?'kcal':'g'}/giorno</span><div class="mut" style="font-size:12px">${dl}</div></div>`}).join('');
+ const x=tsel!=null?cur[tsel]:null,u=m==='k'?'kcal':'g';
+ return `<h1>Trend</h1><div class="seg"><button class="${tm===7?'p':''}" onclick="tm=7;tsel=null;render()">Settimana</button><button class="${tm===30?'p':''}" onclick="tm=30;tsel=null;render()">Mese (30 giorni)</button></div>
+ <div class="mg">${cards}</div>
+ <div class="card"><b style="color:${cc(m)}">${m==='k'?'Calorie':NM[m]}</b> <span class="mut">al giorno · linea tratteggiata = obiettivo${tm>7?' · linea piena = media mobile 7 giorni':''}</span>
+ ${chart(cur,m)}
+ <p class="mut" style="margin:4px 0 0">${x?x.d.toLocaleDateString('it-IT',{weekday:'long',day:'numeric',month:'long'})+': <b>'+Math.round(x[m])+' '+u+'</b>':'Tocca una colonna per vedere il dettaglio del giorno.'}</p></div>
+ <p class="mut">Le medie contano solo i giorni con almeno un alimento registrato (${lg} su ${tm}). Tocca una scheda per cambiare il grafico.</p>`;
+}
 function vProd(){
  const ps=Object.values(S.products);
  return `<h1>I tuoi prodotti</h1><div class="card">`+(ps.length?ps.map(p=>`<div class="item"><div>${esc(p.name)}<div class="mut">${p.k} kcal/100 g${p.barcode?' · '+esc(p.barcode):''}</div></div><button class="x" onclick="rm('${p.id}')">✕</button></div>`).join(''):'<p class="mut">Ancora nessun prodotto salvato.</p>')+`</div>`;
